@@ -1,5 +1,56 @@
 var exec = require('cordova/exec');
 
+var audioIdPrefix = Math.random().toString(36).slice(2) + ':';
+var nextAudioId = 0;
+
+function validateAudioVolume(volume) {
+	if (!Number.isFinite(volume) || volume < 0 || volume > 1) {
+		throw new RangeError('Audio volume must be between 0 and 1');
+	}
+}
+
+exports.playAudio = function (url, volume, onEvent, onError) {
+	if (typeof onEvent !== 'function' || typeof onError !== 'function') {
+		throw new TypeError('Audio playback requires event and error callbacks');
+	}
+	validateAudioVolume(volume);
+	var id = audioIdPrefix + nextAudioId++;
+	var released = false;
+
+	exec(function (event) {
+		if (!released) {
+			released = event === 'ended' || event === 'replaced';
+			onEvent(event);
+		}
+	}, function (error) {
+		if (!released) {
+			released = true;
+			onError(error);
+		}
+	}, 'IotumHelper', 'startAudio', [id, url, volume]);
+
+	return {
+		pause: function () {
+			if (!released) exec(null, null, 'IotumHelper', 'pauseAudio', [id]);
+		},
+		resume: function () {
+			if (!released) exec(null, null, 'IotumHelper', 'resumeAudio', [id]);
+		},
+		setVolume: function (volume) {
+			if (!released) {
+				validateAudioVolume(volume);
+				exec(null, null, 'IotumHelper', 'setAudioVolume', [id, volume]);
+			}
+		},
+		release: function () {
+			if (!released) {
+				released = true;
+				exec(null, null, 'IotumHelper', 'releaseAudio', [id]);
+			}
+		},
+	};
+};
+
 exports.getFocusStatus = function (success, error) {
 	exec(success, error, 'IotumHelper', 'getFocusStatus', []);
 };
