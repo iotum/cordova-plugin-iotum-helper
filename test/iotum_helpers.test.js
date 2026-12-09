@@ -17,6 +17,24 @@ function loadHelpers(exec) {
     return context.exports;
 }
 
+test('moveToBackground forwards callbacks and invokes the native action', function () {
+    const success = function () {};
+    const error = function () {};
+    let calls = 0;
+    const helpers = loadHelpers(function (onSuccess, onError, service, nativeAction, args) {
+        calls += 1;
+        assert.equal(onSuccess, success);
+        assert.equal(onError, error);
+        assert.equal(service, 'IotumHelper');
+        assert.equal(nativeAction, 'moveToBackground');
+        assert.equal(Array.isArray(args), true);
+        assert.equal(args.length, 0);
+    });
+
+    helpers.moveToBackground(success, error);
+    assert.equal(calls, 1);
+});
+
 for (const action of ['getFocusStatus', 'requestFocusStatusAuthorization']) {
     test(action + ' forwards callbacks and invokes the matching native action', function () {
         const success = function () {};

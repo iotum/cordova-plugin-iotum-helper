@@ -5,6 +5,7 @@ import org.apache.cordova.CordovaPlugin;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import android.app.Activity;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.os.Build;
@@ -27,7 +28,26 @@ public class IotumHelperPlugin extends CordovaPlugin {
             }
             return true;
         }
+        if (action.equals("moveToBackground")) {
+            moveToBackground(callbackContext);
+            return true;
+        }
         return false;
+    }
+
+    // Mirrors the system Back behaviour at the root: send the task to the background without finishing the activity.
+    private void moveToBackground(final CallbackContext callbackContext) {
+        final Activity activity = cordova.getActivity();
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (activity.moveTaskToBack(true)) {
+                    callbackContext.success();
+                } else {
+                    callbackContext.error("Unable to move app to background");
+                }
+            }
+        });
     }
 
     private void getFocusStatus(CallbackContext callbackContext) throws JSONException {
