@@ -117,6 +117,27 @@ Digital Wellbeing's app-pausing Focus mode. Results are snapshots; read again
 when needed or when the app resumes. Reinstall/update the plugin in the host
 Cordova app and rebuild to apply the Android native and registration changes.
 
+## Android Move to Background
+
+Call `moveToBackground(success, error)` to simulate the native Android Back
+behaviour at the app's root, for example from a `backbutton` handler when there
+is no page history left:
+
+```javascript
+document.addEventListener('backbutton', function () {
+	if (isAtRoot()) {
+		cordova.plugins.iotumHelper.moveToBackground();
+	} else {
+		history.back();
+	}
+}, false);
+```
+
+This calls `Activity.moveTaskToBack(true)`, which hides the app without finishing
+the activity, so the WebView state is preserved when the user returns. `success`
+is called once the task has moved; `error` is called if Android refuses. This is
+Android-only; other platforms report an invalid action through `error`.
+
 ## Tests
 
 Run the JavaScript bridge tests with `node --test test/iotum_helpers.test.js`.

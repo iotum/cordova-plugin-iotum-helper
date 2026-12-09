@@ -67,6 +67,10 @@ exports.hideKeyboardAccessoryBar = function (hide) {
 	exec(null, null, 'IotumHelper', 'hideKeyboardAccessoryBar', [hide]);
 };
 
+exports.moveToBackground = function (success, error) {
+	exec(success, error, 'IotumHelper', 'moveToBackground', []);
+};
+
 exports.log = function (message) {
 	exec(null, null, "IotumHelper", "log", [message]);
 }
