@@ -1,5 +1,33 @@
 # cordova-plugin-iotum-helper
 
+## iOS Audio Playback
+
+After `deviceready`, call `cordova.plugins.iotumHelper.playAudio(url, volume,
+onEvent, onError)` to stream a track natively. The source must be an HTTPS
+URL (redirects are supported). The volume is a number from `0` (silent) to `1`
+(full volume) and affects only this player. The plugin does not change the app's
+audio session or configure background playback. Do not call this API on Android
+or in a regular browser.
+
+```javascript
+const player = cordova.plugins.iotumHelper.playAudio(trackUrl, 0.5, function (event) {
+    if (event === 'ended') {
+        playNextTrack();
+    }
+}, console.error);
+
+player.setVolume(0.25);
+player.pause();
+player.resume();
+player.release(); // When leaving the page or no longer using the player.
+```
+
+`playing` is emitted when playback begins or resumes after a pause or buffering.
+`ended`, `replaced` (another track was started), and `onError` are terminal.
+There is one active track at a time; commands on an old handle cannot affect
+the current track. `release()` is idempotent and ends playback without an event.
+Cordova also releases playback when the web view resets or the plugin is disposed.
+
 ## iOS Focus Status
 
 On iOS 15 and later, read the shared Focus status (including Do Not Disturb)
@@ -113,6 +141,12 @@ Android-only; other platforms report an invalid action through `error`.
 ## Tests
 
 Run the JavaScript bridge tests with `node --test test/iotum_helpers.test.js`.
+
+On iOS, play an HTTPS track served via a redirect. Verify distinct audible levels
+at `1`, `0.5`, and `0.25`, silence at `0`, pause/resume, the end/error callbacks,
+and release during loading and playback. Replace the track and reload the web
+view to verify old audio stops. Test leaving the waiting room for a CallKit call
+on the speaker and on Bluetooth to check that routing is unaffected.
 Native behavior must be verified on an iOS device with Focus off/on (including Do
 Not Disturb), Share Focus Status off/on, and permission granted/denied. On Android,
 verify DND off, priority only, alarms only, and total silence where available,

@@ -1,6 +1,26 @@
 #import "IotumHelperPlugin.h"
+#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+#import <AVFoundation/AVFoundation.h>
 #import <Intents/Intents.h>
+#import <math.h>
 #import <objc/runtime.h>
+
+static void *AudioPlayerObservation = &AudioPlayerObservation;
+
+static BOOL isAudioVolumeValid(NSNumber *volume)
+{
+    double value = volume.doubleValue;
+    return volume != nil && isfinite(value) && value >= 0 && value <= 1;
+}
+
+@interface IotumHelperPlugin ()
+
+@property (nonatomic, strong) AVPlayer *audioPlayer;
+@property (nonatomic, copy) NSString *audioId;
+@property (nonatomic, copy) NSString *audioCallbackId;
+
+@end
 
 @implementation IotumHelperPlugin
 
@@ -28,6 +48,160 @@ static IMP WKOriginalImp;
 
     WKClassString = [@[@"WK", @"Content", @"View"] componentsJoinedByString:@""];
 }
+
+#pragma mark Audio playback
+
+- (void)startAudio:(CDVInvokedUrlCommand *)command
+{
+    NSString *audioId = [command argumentAtIndex:0 withDefault:nil andClass:[NSString class]];
+    NSString *source = [command argumentAtIndex:1 withDefault:nil andClass:[NSString class]];
+    NSNumber *volume = [command argumentAtIndex:2 withDefault:nil andClass:[NSNumber class]];
+    NSURL *url = source ? [NSURL URLWithString:source] : nil;
+    if (audioId.length == 0 || ![url.scheme.lowercaseString isEqualToString:@"https"] ||
+        url.host.length == 0 || url.user != nil || url.password != nil || !isAudioVolumeValid(volume)) {
+        CDVPluginResult *result = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
+                                                   messageAsString:@"Audio requires an HTTPS URL and a volume between 0 and 1"];
+        [self.commandDelegate sendPluginResult:result callbackId:command.callbackId];
+        return;
+    }
+
+    [self finishAudioWithStatus:CDVCommandStatus_OK message:@"replaced"];
+
+    AVPlayerItem *item = [AVPlayerItem playerItemWithURL:url];
+    AVPlayer *player = [AVPlayer playerWithPlayerItem:item];
+    player.volume = volume.floatValue;
+    self.audioPlayer = player;
+    self.audioId = audioId;
+    self.audioCallbackId = command.callbackId;
+
+    // Install observers before starting (including for cached or invalid media).
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center addObserver:self selector:@selector(audioItemFinished:) name:AVPlayerItemDidPlayToEndTimeNotification object:item];
+    [center addObserver:self selector:@selector(audioItemFinished:) name:AVPlayerItemFailedToPlayToEndTimeNotification object:item];
+    [player addObserver:self forKeyPath:@"timeControlStatus" options:NSKeyValueObservingOptionNew context:AudioPlayerObservation];
+    [item addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionInitial | NSKeyValueObservingOptionNew context:AudioPlayerObservation];
+
+    [player play];
+}
+
+- (BOOL)ownsAudio:(CDVInvokedUrlCommand *)command
+{
+    NSString *audioId = [command argumentAtIndex:0 withDefault:nil andClass:[NSString class]];
+    return [self.audioId isEqualToString:audioId];
+}
+
+- (void)pauseAudio:(CDVInvokedUrlCommand *)command
+{
+    if ([self ownsAudio:command]) {
+        [self.audioPlayer pause];
+    }
+}
+
+- (void)resumeAudio:(CDVInvokedUrlCommand *)command
+{
+    if ([self ownsAudio:command]) {
+        [self.audioPlayer play];
+    }
+}
+
+- (void)setAudioVolume:(CDVInvokedUrlCommand *)command
+{
+    if (![self ownsAudio:command]) {
+        return;
+    }
+    NSNumber *volume = [command argumentAtIndex:1 withDefault:nil andClass:[NSNumber class]];
+    if (!isAudioVolumeValid(volume)) {
+        [self logMessage:@"Audio volume must be between 0 and 1"];
+        return;
+    }
+    self.audioPlayer.volume = volume.floatValue;
+}
+
+- (void)releaseAudio:(CDVInvokedUrlCommand *)command
+{
+    if ([self ownsAudio:command]) {
+        [self finishAudioWithStatus:CDVCommandStatus_NO_RESULT message:nil];
+    }
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id> *)change context:(void *)context
+{
+    if (context != AudioPlayerObservation) {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+        return;
+    }
+
+    NSInteger value = [change[NSKeyValueChangeNewKey] integerValue];
+    // AVFoundation notifications may arrive off the main thread, after a track has changed.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (object == self.audioPlayer && value == AVPlayerTimeControlStatusPlaying &&
+            self.audioPlayer.timeControlStatus == AVPlayerTimeControlStatusPlaying) {
+            CDVPluginResult *result = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK
+                                                       messageAsString:@"playing"];
+            [result setKeepCallbackAsBool:YES];
+            [self.commandDelegate sendPluginResult:result callbackId:self.audioCallbackId];
+        } else if (object == self.audioPlayer.currentItem && value == AVPlayerItemStatusFailed) {
+            [self finishAudioWithStatus:CDVCommandStatus_ERROR message:@"Unable to load audio"];
+        }
+    });
+}
+
+- (void)audioItemFinished:(NSNotification *)notification
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (notification.object == self.audioPlayer.currentItem) {
+            BOOL ended = [notification.name isEqualToString:AVPlayerItemDidPlayToEndTimeNotification];
+            [self finishAudioWithStatus:ended ? CDVCommandStatus_OK : CDVCommandStatus_ERROR
+                                message:ended ? @"ended" : @"Audio playback failed"];
+        }
+    });
+}
+
+- (void)finishAudioWithStatus:(CDVCommandStatus)status message:(NSString *)message
+{
+    NSString *callbackId = self.audioCallbackId;
+    [self clearAudio];
+
+    if (callbackId != nil) {
+        CDVPluginResult *result = message ? [CDVPluginResult resultWithStatus:status messageAsString:message]
+                                          : [CDVPluginResult resultWithStatus:status];
+        [self.commandDelegate sendPluginResult:result callbackId:callbackId];
+    }
+}
+
+- (void)clearAudio
+{
+    AVPlayer *player = self.audioPlayer;
+    AVPlayerItem *item = player.currentItem;
+    self.audioPlayer = nil;
+    self.audioId = nil;
+    self.audioCallbackId = nil;
+
+    [player removeObserver:self forKeyPath:@"timeControlStatus" context:AudioPlayerObservation];
+    [item removeObserver:self forKeyPath:@"status" context:AudioPlayerObservation];
+    if (item != nil) {
+        NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+        [center removeObserver:self name:AVPlayerItemDidPlayToEndTimeNotification object:item];
+        [center removeObserver:self name:AVPlayerItemFailedToPlayToEndTimeNotification object:item];
+    }
+    [player pause];
+    [player replaceCurrentItemWithPlayerItem:nil];
+}
+
+- (void)onReset
+{
+    [self clearAudio];
+    [super onReset];
+}
+
+- (void)dispose
+{
+    [self clearAudio];
+    [super dispose];
+}
+
+#pragma mark Focus status
 
 - (void)getFocusStatus:(CDVInvokedUrlCommand *)command
 {
@@ -191,14 +365,19 @@ static IMP WKOriginalImp;
 
 - (void)_updateFrame: (int) height {
     NSLog(@"Keyboard: updating frame %d", height);
-
-    // NOTE: to handle split screen correctly, the application's window bounds must be used as opposed to the screen's bounds.
-    CGSize size = [[[[UIApplication sharedApplication] delegate] window] bounds].size;
+    UIWindow *currentWindow = self.viewController.view.window;
+    CGSize size = currentWindow.bounds.size;
     CGPoint origin = self.webView.frame.origin;
 
     // Change the frame size to prevent the ScrollView from pushing the WebView up.
     [self.webView setFrame:CGRectMake(origin.x, origin.y, size.width - origin.x, size.height - origin.y - height)];
-    [self.webView.scrollView setContentInset:UIEdgeInsetsZero];
+    if ([self.webView respondsToSelector:@selector(scrollView)]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+        UIScrollView *scrollView = [self.webView performSelector:@selector(scrollView)];
+#pragma clang diagnostic pop
+        [scrollView setContentInset:UIEdgeInsetsZero];
+    }
 }
 
 - (void) log:(CDVInvokedUrlCommand*)command
