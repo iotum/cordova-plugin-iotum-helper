@@ -140,6 +140,9 @@ Android-only; other platforms report an invalid action through `error`.
 
 ## Android Bottom Button Navigation
 
+Android builds require `cordova-android` 10.0.0 or later and compile SDK 30
+or newer.
+
 After `deviceready`, subscribe to whether system navigation occupies a tappable
 area at the bottom of the current window:
 

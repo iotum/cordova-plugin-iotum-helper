@@ -7,6 +7,7 @@
   ],
   "engines": {
     "cordova": ">=10.0.0",
+    "cordova-android": ">=10.0.0",
     "cordova-ios": ">=8.0.0"
   },
   "author": "Jerry Hu",

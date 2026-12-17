@@ -86,17 +86,20 @@ public class IotumHelperPlugin extends CordovaPlugin {
         observer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         navigationInsetsView = observer;
         observer.setOnApplyWindowInsetsListener((view, insets) -> {
-            updateBottomButtonNavigation(insets);
+            updateBottomButtonNavigation(view);
             return insets;
         });
         activity.addContentView(observer, new ViewGroup.LayoutParams(0, 0));
-        if (observer.getRootWindowInsets() != null) {
-            updateBottomButtonNavigation(observer.getRootWindowInsets());
-        }
+        updateBottomButtonNavigation(observer);
         observer.requestApplyInsets();
     }
 
-    private void updateBottomButtonNavigation(WindowInsets insets) {
+    private void updateBottomButtonNavigation(View view) {
+        // Child-dispatched insets may already have had the navigation bar subtracted.
+        WindowInsets insets = view.getRootWindowInsets();
+        if (insets == null) {
+            return;
+        }
         boolean hasBottomButtons = insets.getInsets(WindowInsets.Type.navigationBars()).bottom > 0
                 && insets.getInsets(WindowInsets.Type.tappableElement()).bottom > 0;
         if (bottomButtonNavigation == null || bottomButtonNavigation != hasBottomButtons) {
