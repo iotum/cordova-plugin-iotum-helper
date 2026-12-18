@@ -1,12 +1,13 @@
 {
   "name": "cordova-plugin-iotum-helper",
-  "version": "1.4.0",
+  "version": "1.4.3",
   "description": "Cordova Plugin for Iotum Apps",
   "keywords": [
     "cordova"
   ],
   "engines": {
     "cordova": ">=10.0.0",
+    "cordova-android": ">=10.0.0",
     "cordova-ios": ">=8.0.0"
   },
   "author": "Jerry Hu",

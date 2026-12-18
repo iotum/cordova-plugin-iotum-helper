@@ -2,6 +2,7 @@ var exec = require('cordova/exec');
 
 var audioIdPrefix = Math.random().toString(36).slice(2) + ':';
 var nextAudioId = 0;
+var nextNavigationWatcherId = 0;
 
 function validateAudioVolume(volume) {
 	if (!Number.isFinite(volume) || volume < 0 || volume > 1) {
@@ -69,6 +70,34 @@ exports.hideKeyboardAccessoryBar = function (hide) {
 
 exports.moveToBackground = function (success, error) {
 	exec(success, error, 'IotumHelper', 'moveToBackground', []);
+};
+
+exports.watchBottomButtonNavigation = function (onChange, onError) {
+	if (typeof onChange !== 'function' || typeof onError !== 'function') {
+		throw new TypeError('Navigation watching requires change and error callbacks');
+	}
+	if (cordova.platformId !== 'android') {
+		onChange(false);
+		return function () {};
+	}
+
+	var id = String(nextNavigationWatcherId++);
+	var active = true;
+	exec(function (hasBottomButtons) {
+		if (active) onChange(hasBottomButtons);
+	}, function (error) {
+		if (active) {
+			active = false;
+			onError(error);
+		}
+	}, 'IotumHelper', 'watchBottomButtonNavigation', [id]);
+
+	return function () {
+		if (active) {
+			active = false;
+			exec(null, null, 'IotumHelper', 'unwatchBottomButtonNavigation', [id]);
+		}
+	};
 };
 
 exports.log = function (message) {

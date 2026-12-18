@@ -138,6 +138,28 @@ the activity, so the WebView state is preserved when the user returns. `success`
 is called once the task has moved; `error` is called if Android refuses. This is
 Android-only; other platforms report an invalid action through `error`.
 
+## Android Bottom Button Navigation
+
+Android builds require `cordova-android` 10.0.0 or later and compile SDK 30
+or newer.
+
+After `deviceready`, subscribe to whether system navigation occupies a tappable
+area at the bottom of the current window:
+
+```javascript
+const unsubscribe = cordova.plugins.iotumHelper.watchBottomButtonNavigation(
+    hasBottomButtons => document.body.classList.toggle('has-bottom-buttons', hasBottomButtons),
+    console.error
+);
+// Call unsubscribe() when the consumer is disposed.
+```
+
+The callback receives a boolean once window insets are available and whenever
+the result changes. It is `false` for gesture navigation, a side-mounted bar, or
+a hidden bar. Android 11 (API 30) and later use public navigation and tappable
+insets; older Android versions and other platforms report `false`. This is a
+window layout signal, not the device-wide navigation setting.
+
 ## Tests
 
 Run the JavaScript bridge tests with `node --test test/iotum_helpers.test.js`.

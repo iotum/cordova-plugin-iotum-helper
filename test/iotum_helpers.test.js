@@ -4,9 +4,10 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function loadHelpers(exec) {
+function loadHelpers(exec, platformId = 'android') {
     const context = {
         exports: {},
+        cordova: { platformId },
         require: function (name) {
             assert.equal(name, 'cordova/exec');
             return exec;
@@ -33,6 +34,43 @@ test('moveToBackground forwards callbacks and invokes the native action', functi
 
     helpers.moveToBackground(success, error);
     assert.equal(calls, 1);
+});
+
+test('bottom navigation watchers receive updates and unsubscribe independently', function () {
+    const calls = [];
+    const values = [];
+    const helpers = loadHelpers((success, error, service, action, args) => {
+        assert.equal(service, 'IotumHelper');
+        calls.push({ success, action, id: args[0] });
+    });
+
+    const stopFirst = helpers.watchBottomButtonNavigation(value => values.push(value), assert.fail);
+    const stopSecond = helpers.watchBottomButtonNavigation(value => values.push(value), assert.fail);
+    const [first, second] = calls;
+    assert.notEqual(first.id, second.id);
+    first.success(true);
+    first.success(false);
+    stopFirst();
+    stopFirst();
+    first.success(true);
+    second.success(true);
+    stopSecond();
+
+    assert.deepEqual(values, [true, false, true]);
+    assert.deepEqual(calls.map(({ action, id }) => [action, id]), [
+        ['watchBottomButtonNavigation', first.id],
+        ['watchBottomButtonNavigation', second.id],
+        ['unwatchBottomButtonNavigation', first.id],
+        ['unwatchBottomButtonNavigation', second.id]
+    ]);
+});
+
+test('bottom navigation watching reports false without a native call on iOS', function () {
+    const values = [];
+    const helpers = loadHelpers(assert.fail, 'ios');
+    const stop = helpers.watchBottomButtonNavigation(value => values.push(value), assert.fail);
+    stop();
+    assert.deepEqual(values, [false]);
 });
 
 const audioUrl = 'https://example.com/track.mp3';
